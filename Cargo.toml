@@ -1,0 +1,6 @@
+[package]
+name = "chronos-db"
+version = "0.1.0"
+
+[dependencies]
+crossbeam-skiplist = "0.1.3"
