@@ -21,6 +21,15 @@ impl MemTable {
         self.map.get(key).map(|v| v.value().clone())
     }
 
+    pub fn get_non_deleted(&self, key: &[u8]) -> Option<Bytes> {
+        if let Some(value) = self.get(key) {
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+        None
+    }
+
     pub fn put(&self, key: &[u8], value: &[u8]) -> Result<()> {
         let key_bytes = Bytes::copy_from_slice(key);
         let value_bytes = Bytes::copy_from_slice(value);

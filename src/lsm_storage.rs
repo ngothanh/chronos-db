@@ -1,10 +1,12 @@
 use block::Block;
 use bytes::Bytes;
 use mem_table::MemTable;
+use moka::Equivalent;
+use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Arc;
 use table::SsTable;
 use wal::Wal;
 
@@ -43,7 +45,19 @@ impl LsmStorageState {
 
 impl LsmStorageInner {
     pub fn get(&self, _key: &[u8]) -> anyhow::Result<Option<Bytes>> {
-        unimplemented!()
+        let snapshot = {
+            let guard = self.state.read();
+            Arc::clone(&guard)
+        };
+        if let Some(value) = snapshot.mem_table.get_non_deleted(_key) {
+            return Ok(Some(value));
+        }
+        for immutable_mem_table in snapshot.immutable_mem_tables.iter() {
+            if let Some(value) = immutable_mem_table.get_non_deleted(_key) {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
     }
 
     pub fn put(&self, _key: &[u8], _value: &[u8]) -> anyhow::Result<()> {
