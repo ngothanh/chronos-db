@@ -1,21 +1,19 @@
 use block::Block;
 use bytes::Bytes;
 use mem_table::MemTable;
-use moka::Equivalent;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::lock_api::MutexGuard;
+use parking_lot::{Mutex, RawMutex, RwLock};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 use table::SsTable;
-use wal::Wal;
 
 pub type BlockCache = moka::sync::Cache<(usize, usize), Arc<Block>>;
 
 pub struct LsmStorageState {
     pub mem_table: Arc<MemTable>,
     pub immutable_mem_tables: Vec<Arc<MemTable>>,
-    pub wal: Option<Wal>,
     pub sstables: HashMap<usize, Arc<SsTable>>,
     pub l0_sstables: Vec<usize>,
     pub levels: Vec<(usize, Vec<usize>)>,
@@ -23,7 +21,7 @@ pub struct LsmStorageState {
 
 pub struct LsmStorageInner {
     pub(crate) state: Arc<RwLock<Arc<LsmStorageState>>>,
-    pub(crate) stateLock: Arc<RwLock<()>>,
+    pub(crate) state_lock: Mutex<()>,
     path: PathBuf,
     next_sst_id: AtomicUsize,
     pub(crate) options: Arc<LsmStorageOptions>,
@@ -35,7 +33,6 @@ impl LsmStorageState {
         Self {
             mem_table: Arc::new(MemTable::create(0)),
             immutable_mem_tables: Vec::new(),
-            wal: None,
             sstables: HashMap::new(),
             l0_sstables: Vec::new(),
             levels: Vec::new(),
@@ -61,11 +58,38 @@ impl LsmStorageInner {
     }
 
     pub fn put(&self, _key: &[u8], _value: &[u8]) -> anyhow::Result<()> {
-        unimplemented!()
+        let size = {
+            let guard = self.state.read();
+            guard.mem_table.put(_key, _value)?;
+            guard.mem_table.approximate_size()
+        };
+        self.try_freeze(size)?;
+        Ok(())
     }
 
     pub fn delete(&self, _key: &[u8]) -> anyhow::Result<()> {
-        unimplemented!()
+        self.put(_key, &[])?;
+        Ok(())
+    }
+
+    pub fn try_freeze(&self, size: usize) -> anyhow::Result<()> {
+        if size >= self.options.target_sst_size {
+            let state_lock = self.state_lock.lock(); //auto drop when done
+            let guard = self.state.read();
+            if guard.mem_table.approximate_size() >= self.options.target_sst_size {
+                drop(guard);
+                self.freeze(state_lock)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn next_sst_id(&self) -> usize {
+        todo!()
+    }
+
+    fn freeze(&self, state_lock_observer: MutexGuard<RawMutex, ()>) -> anyhow::Result<()> {
+        todo!()
     }
 }
 
